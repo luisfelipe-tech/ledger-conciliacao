@@ -3,12 +3,15 @@ package com.luisfelipe.ledger.application;
 import com.luisfelipe.ledger.domain.Account;
 import com.luisfelipe.ledger.domain.AccountNotFoundException;
 import com.luisfelipe.ledger.domain.DomainException;
+import com.luisfelipe.ledger.domain.InsufficientBalanceException;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
 import com.luisfelipe.ledger.domain.Money;
+import com.luisfelipe.ledger.domain.OriginalPaymentNotFoundException;
 import com.luisfelipe.ledger.domain.PixCharge;
 import com.luisfelipe.ledger.domain.ReconciliationConflictException;
 import com.luisfelipe.ledger.domain.ReconciliationNotFoundException;
 import com.luisfelipe.ledger.domain.ReconciliationStatus;
+import com.luisfelipe.ledger.domain.RefundLimitExceededException;
 import com.luisfelipe.ledger.domain.ResolutionStatus;
 import com.luisfelipe.ledger.domain.StatementImport;
 import com.luisfelipe.ledger.domain.StatementLine;
@@ -38,6 +41,7 @@ public class ReconciliationService {
     private final PixChargeRepository pixChargeRepository;
     private final AccountRepository accountRepository;
     private final DepositService depositService;
+    private final RefundService refundService;
 
     public ReconciliationService(
             StatementParser statementParser,
@@ -45,13 +49,15 @@ public class ReconciliationService {
             LedgerTransactionRepository ledgerTransactionRepository,
             PixChargeRepository pixChargeRepository,
             AccountRepository accountRepository,
-            DepositService depositService) {
+            DepositService depositService,
+            RefundService refundService) {
         this.statementParser = statementParser;
         this.reconciliationRepository = reconciliationRepository;
         this.ledgerTransactionRepository = ledgerTransactionRepository;
         this.pixChargeRepository = pixChargeRepository;
         this.accountRepository = accountRepository;
         this.depositService = depositService;
+        this.refundService = refundService;
     }
 
     @Transactional
@@ -249,6 +255,43 @@ public class ReconciliationService {
                         ResolutionStatus.AUTO_RESOLVED,
                         depositTx.id(),
                         null);
+            }
+        }
+        if (row.amount().signum() < 0
+                && row.endToEndId() != null
+                && !row.endToEndId().isBlank()) {
+            try {
+                LedgerTransaction refundTx = refundService.refund(
+                        row.endToEndId(), Money.of(row.amount().abs()), row.externalId());
+                return new StatementLine(
+                        UUID.randomUUID(),
+                        importId,
+                        row.externalId(),
+                        row.endToEndId(),
+                        row.txid(),
+                        row.amount(),
+                        row.amount(),
+                        row.occurredAt(),
+                        ReconciliationStatus.MISSING_IN_LEDGER,
+                        ResolutionStatus.AUTO_RESOLVED,
+                        refundTx.id(),
+                        null);
+            } catch (OriginalPaymentNotFoundException
+                    | InsufficientBalanceException
+                    | RefundLimitExceededException ex) {
+                return new StatementLine(
+                        UUID.randomUUID(),
+                        importId,
+                        row.externalId(),
+                        row.endToEndId(),
+                        row.txid(),
+                        row.amount(),
+                        null,
+                        row.occurredAt(),
+                        ReconciliationStatus.MISSING_IN_LEDGER,
+                        ResolutionStatus.NEEDS_REVIEW,
+                        null,
+                        ex.getMessage());
             }
         }
         return new StatementLine(

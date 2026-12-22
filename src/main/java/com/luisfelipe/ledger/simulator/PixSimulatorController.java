@@ -1,6 +1,7 @@
 package com.luisfelipe.ledger.simulator;
 
 import com.luisfelipe.ledger.simulator.PixProviderSimulator.SimulatedPaymentResult;
+import com.luisfelipe.ledger.simulator.PixProviderSimulator.SimulatedRefundResult;
 import java.math.BigDecimal;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -36,6 +37,13 @@ public class PixSimulatorController {
         return ResponseEntity.ok(result);
     }
 
+    @PostMapping("/refund/{endToEndId}")
+    public ResponseEntity<SimulatedRefundResult> simulateRefund(
+            @PathVariable String endToEndId, @RequestBody SimulateRefundRequest request) {
+        SimulatedRefundResult result = simulator.simulateRefund(endToEndId, request.amount(), request.dropWebhook());
+        return ResponseEntity.ok(result);
+    }
+
     @GetMapping(value = "/statement", produces = "text/csv")
     public ResponseEntity<String> exportStatement() {
         return ResponseEntity.ok()
@@ -49,4 +57,6 @@ public class PixSimulatorController {
             boolean dropWebhook,
             int deliveryCount,
             boolean duplicateInStatement) {}
+
+    public record SimulateRefundRequest(BigDecimal amount, boolean dropWebhook) {}
 }

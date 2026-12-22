@@ -6,6 +6,7 @@ import com.luisfelipe.ledger.domain.Account;
 import com.luisfelipe.ledger.domain.DuplicateExternalIdException;
 import com.luisfelipe.ledger.domain.Entry;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -113,6 +114,21 @@ public class JpaLedgerTransactionRepository implements LedgerTransactionReposito
                 externalId,
                 Account.SYSTEM_ACCOUNT_ID);
         return rows.stream().findFirst();
+    }
+
+    @Override
+    public BigDecimal sumRefundedAmount(UUID originalTransactionId) {
+        BigDecimal sum = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(SUM(ABS(e.amount)), 0) "
+                        + "FROM transactions t "
+                        + "JOIN entries e ON e.transaction_id = t.id "
+                        + "WHERE t.type = 'REFUND' "
+                        + "AND t.reverses_id = ? "
+                        + "AND e.account_id <> ?",
+                BigDecimal.class,
+                originalTransactionId,
+                Account.SYSTEM_ACCOUNT_ID);
+        return sum != null ? sum : BigDecimal.ZERO;
     }
 
     private boolean isExternalIdUniqueViolation(Throwable throwable) {

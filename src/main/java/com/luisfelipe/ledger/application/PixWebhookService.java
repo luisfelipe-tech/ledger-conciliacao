@@ -53,6 +53,9 @@ public class PixWebhookService {
         // Transação 2 (outro bean): processamento best-effort; se cair aqui, o scheduler retoma.
         try {
             webhookEventProcessor.processEventById(recordedId.get());
+            if (command.eventType() == WebhookEventType.PAYMENT_RECEIVED) {
+                webhookEventProcessor.processPendingEvents();
+            }
         } catch (RuntimeException ex) {
             log.warn("Deferred processing of webhook event {} after durable ingestion", recordedId.get(), ex);
         }
@@ -77,6 +80,13 @@ public class PixWebhookService {
                     || command.txid().isBlank()
                     || command.txid().length() > 64) {
                 throw new DomainException("txid is required for PAYMENT_RECEIVED");
+            }
+        }
+        if (command.eventType() == WebhookEventType.REFUND_RECEIVED) {
+            if (command.endToEndId() == null
+                    || command.endToEndId().isBlank()
+                    || command.endToEndId().length() > 100) {
+                throw new DomainException("endToEndId is required for REFUND_RECEIVED");
             }
         }
         Money.of(command.amount());

@@ -1,6 +1,7 @@
 package com.luisfelipe.ledger.application;
 
 import com.luisfelipe.ledger.domain.LedgerTransaction;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -17,4 +18,6 @@ public interface LedgerTransactionRepository {
     List<ExternalLedgerEntry> findExternalTransactionsBetween(Instant from, Instant to);
 
     Optional<ExternalLedgerEntry> findExternalTransactionByExternalId(String externalId);
+
+    BigDecimal sumRefundedAmount(UUID originalTransactionId);
 }

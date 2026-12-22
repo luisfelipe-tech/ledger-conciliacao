@@ -58,4 +58,18 @@ public record LedgerTransaction(
                 new Entry(null, txId, customerAccountId, normalized));
         return new LedgerTransaction(txId, TransactionType.ADJUSTMENT, null, null, now, entries);
     }
+
+    public static LedgerTransaction refund(
+            UUID originalDepositTxId, UUID customerAccountId, Money money, String refundId, Instant now) {
+        Objects.requireNonNull(originalDepositTxId, "originalDepositTxId must not be null");
+        Objects.requireNonNull(customerAccountId, "customerAccountId must not be null");
+        Objects.requireNonNull(money, "money must not be null");
+        if (refundId == null || refundId.isBlank()) {
+            throw new DomainException("refundId must not be blank");
+        }
+        UUID txId = UUID.randomUUID();
+        List<Entry> entries = List.of(
+                Entry.debit(txId, customerAccountId, money), Entry.credit(txId, Account.SYSTEM_ACCOUNT_ID, money));
+        return new LedgerTransaction(txId, TransactionType.REFUND, originalDepositTxId, refundId, now, entries);
+    }
 }

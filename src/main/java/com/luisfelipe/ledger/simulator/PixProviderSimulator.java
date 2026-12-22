@@ -65,6 +65,26 @@ public class PixProviderSimulator {
         return new SimulatedPaymentResult(endToEndId, txid, validStatementAmount.amount(), deliveries, dropWebhook);
     }
 
+    public SimulatedRefundResult simulateRefund(String endToEndId, BigDecimal amount, boolean dropWebhook) {
+        Money validAmount = Money.of(amount);
+        String refundId = "RFD-SIM-" + UUID.randomUUID();
+        Instant occurredAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+
+        statementEntries.add(new SimulatedEntry(refundId, endToEndId, "", validAmount.negated(), occurredAt));
+
+        if (!dropWebhook) {
+            String payload = """
+                    {"eventType":"REFUND_RECEIVED","refundId":"%s","endToEndId":"%s","amount":%s,"occurredAt":"%s"}
+                    """.formatted(
+                    refundId, endToEndId, validAmount.amount().toPlainString(), occurredAt).trim();
+            byte[] rawBody = payload.getBytes(StandardCharsets.UTF_8);
+            String signature = signatureVerifier.signHex(rawBody);
+            webhookService.receive(rawBody, signature);
+        }
+
+        return new SimulatedRefundResult(refundId, endToEndId, validAmount.amount(), dropWebhook);
+    }
+
     public String exportStatementCsv() {
         StringBuilder sb = new StringBuilder(CSV_HEADER).append('\n');
         for (SimulatedEntry entry : statementEntries) {
@@ -92,6 +112,9 @@ public class PixProviderSimulator {
             BigDecimal statementAmount,
             int webhookDeliveries,
             boolean webhookDropped) {}
+
+    public record SimulatedRefundResult(
+            String refundId, String endToEndId, BigDecimal amount, boolean webhookDropped) {}
 
     private record SimulatedEntry(
             String externalId, String endToEndId, String txid, BigDecimal amount, Instant occurredAt) {}

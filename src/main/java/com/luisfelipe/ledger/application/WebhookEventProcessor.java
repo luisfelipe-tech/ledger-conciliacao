@@ -1,8 +1,11 @@
 package com.luisfelipe.ledger.application;
 
 import com.luisfelipe.ledger.domain.DuplicateExternalIdException;
+import com.luisfelipe.ledger.domain.InsufficientBalanceException;
 import com.luisfelipe.ledger.domain.Money;
+import com.luisfelipe.ledger.domain.OriginalPaymentNotFoundException;
 import com.luisfelipe.ledger.domain.PixCharge;
+import com.luisfelipe.ledger.domain.RefundLimitExceededException;
 import com.luisfelipe.ledger.domain.WebhookEvent;
 import com.luisfelipe.ledger.domain.WebhookEventType;
 import java.time.Instant;
@@ -25,6 +28,7 @@ public class WebhookEventProcessor {
     private final PixChargeRepository chargeRepository;
     private final LedgerTransactionRepository transactionRepository;
     private final DepositService depositService;
+    private final RefundService refundService;
     private final TransactionTemplate transactionTemplate;
     private final ObjectMapper objectMapper;
 
@@ -33,12 +37,14 @@ public class WebhookEventProcessor {
             PixChargeRepository chargeRepository,
             LedgerTransactionRepository transactionRepository,
             DepositService depositService,
+            RefundService refundService,
             TransactionTemplate transactionTemplate,
             ObjectMapper objectMapper) {
         this.webhookEventRepository = webhookEventRepository;
         this.chargeRepository = chargeRepository;
         this.transactionRepository = transactionRepository;
         this.depositService = depositService;
+        this.refundService = refundService;
         this.transactionTemplate = transactionTemplate;
         this.objectMapper = objectMapper;
     }
@@ -72,7 +78,11 @@ public class WebhookEventProcessor {
             handlePaymentReceived(event);
             return;
         }
-        webhookEventRepository.markPending(event.id(), "Event type not yet handled: " + event.eventType());
+        if (event.eventType() == WebhookEventType.REFUND_RECEIVED) {
+            handleRefundReceived(event);
+            return;
+        }
+        webhookEventRepository.markPending(event.id(), "Event type not supported: " + event.eventType());
     }
 
     private void handlePaymentReceived(WebhookEvent event) {
@@ -91,6 +101,24 @@ public class WebhookEventProcessor {
         Money amount = Money.of(command.amount());
         depositService.deposit(charge.accountId(), amount, command.endToEndId());
         webhookEventRepository.markProcessed(event.id(), Instant.now().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    private void handleRefundReceived(WebhookEvent event) {
+        PixWebhookCommand command = objectMapper.readValue(event.payload(), PixWebhookCommand.class);
+        if (transactionRepository.existsByExternalId(command.refundId())) {
+            webhookEventRepository.markProcessed(event.id(), Instant.now().truncatedTo(ChronoUnit.MICROS));
+            return;
+        }
+        try {
+            refundService.refund(command.endToEndId(), Money.of(command.amount()), command.refundId());
+            webhookEventRepository.markProcessed(event.id(), Instant.now().truncatedTo(ChronoUnit.MICROS));
+        } catch (OriginalPaymentNotFoundException ex) {
+            log.info("Deferring refund webhook event {} until original payment arrives", event.id());
+            webhookEventRepository.markPending(event.id(), ex.getMessage());
+        } catch (InsufficientBalanceException | RefundLimitExceededException ex) {
+            log.warn("Marking refund webhook event {} as NEEDS_REVIEW: {}", event.id(), ex.getMessage());
+            webhookEventRepository.markNeedsReview(event.id(), ex.getMessage());
+        }
     }
 
     private void markProcessedInNewTransaction(long eventId) {
