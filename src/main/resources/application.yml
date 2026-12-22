@@ -25,3 +25,7 @@ management:
 
 ledger:
   lock-timeout: 2s
+  pix:
+    webhook-secret: ${PIX_WEBHOOK_SECRET:dev-pix-webhook-secret}
+    retry-enabled: true
+    retry-interval: 5s

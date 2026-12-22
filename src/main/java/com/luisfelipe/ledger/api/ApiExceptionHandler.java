@@ -4,6 +4,7 @@ import com.luisfelipe.ledger.domain.AccountNotFoundException;
 import com.luisfelipe.ledger.domain.DomainException;
 import com.luisfelipe.ledger.domain.IdempotencyKeyConflictException;
 import com.luisfelipe.ledger.domain.InsufficientBalanceException;
+import com.luisfelipe.ledger.domain.InvalidWebhookSignatureException;
 import com.luisfelipe.ledger.domain.OperationInProgressException;
 import com.luisfelipe.ledger.domain.TransactionNotFoundException;
 import java.util.stream.Collectors;
@@ -31,6 +32,13 @@ public class ApiExceptionHandler {
     public ProblemDetail handleUnprocessable(DomainException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(422), ex.getMessage());
         problem.setTitle("Unprocessable Content");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidWebhookSignatureException.class)
+    public ProblemDetail handleUnauthorized(InvalidWebhookSignatureException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+        problem.setTitle("Unauthorized");
         return problem;
     }
 
