@@ -2,6 +2,7 @@ package com.luisfelipe.ledger.api;
 
 import com.luisfelipe.ledger.application.IdempotencyResult;
 import com.luisfelipe.ledger.application.IdempotencyService;
+import com.luisfelipe.ledger.application.ReversalService;
 import com.luisfelipe.ledger.application.TransferService;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
 import com.luisfelipe.ledger.domain.Money;
@@ -25,12 +26,17 @@ public class TransferController {
     private static final String CREATE_ENDPOINT = "POST /transfers";
 
     private final TransferService transferService;
+    private final ReversalService reversalService;
     private final IdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
 
     public TransferController(
-            TransferService transferService, IdempotencyService idempotencyService, ObjectMapper objectMapper) {
+            TransferService transferService,
+            ReversalService reversalService,
+            IdempotencyService idempotencyService,
+            ObjectMapper objectMapper) {
         this.transferService = transferService;
+        this.reversalService = reversalService;
         this.idempotencyService = idempotencyService;
         this.objectMapper = objectMapper;
     }
@@ -63,5 +69,21 @@ public class TransferController {
     public ResponseEntity<TransferResponse> getById(@PathVariable UUID id) {
         LedgerTransaction transaction = transferService.getById(id);
         return ResponseEntity.ok(TransferResponse.from(transaction));
+    }
+
+    @PostMapping("/{id}/reversal")
+    public ResponseEntity<ReversalResponse> reverse(
+            @PathVariable UUID id, @RequestHeader("Idempotency-Key") String idempotencyKey) {
+        String endpoint = "POST /transfers/" + id + "/reversal";
+        IdempotencyResult result = idempotencyService.execute(idempotencyKey, endpoint, id.toString(), () -> {
+            LedgerTransaction reversal = reversalService.reverseTransfer(id);
+            ReversalResponse response = ReversalResponse.from(reversal);
+            return IdempotencyResult.created(objectMapper.writeValueAsString(response));
+        });
+
+        ReversalResponse response = objectMapper.readValue(result.body(), ReversalResponse.class);
+        return ResponseEntity.status(result.status())
+                .location(URI.create("/transfers/" + id + "/reversal"))
+                .body(response);
     }
 }

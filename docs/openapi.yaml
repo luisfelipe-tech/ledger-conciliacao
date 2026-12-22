@@ -1,0 +1,452 @@
+openapi: 3.1.0
+info:
+  title: Ledger com Conciliação Pix
+  version: 1.0.0
+  description: >
+    Ledger imutável de partidas dobradas que mantém a consistência dos saldos mesmo diante de
+    falhas típicas de integrações Pix (avisos repetidos, perdidos, fora de ordem ou divergentes).
+servers:
+  - url: http://localhost:8080
+paths:
+  /accounts:
+    post:
+      summary: Cria uma conta de cliente com saldo inicial 0.00
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 120
+      responses:
+        '201':
+          description: Conta criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /accounts/{id}:
+    get:
+      summary: Consulta uma conta por ID
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: Conta encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /accounts/{id}/entries:
+    get:
+      summary: Lista extrato paginado de lançamentos da conta
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Página de lançamentos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagedEntriesResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /charges:
+    post:
+      summary: Cria uma cobrança Pix vinculada a uma conta de cliente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, amount]
+              properties:
+                accountId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                  example: 125.50
+      responses:
+        '201':
+          description: Cobrança criada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /webhooks/pix:
+    post:
+      summary: Recebe eventos Pix autenticados por HMAC-SHA256
+      parameters:
+        - name: X-Pix-Signature
+          in: header
+          required: true
+          description: Assinatura HMAC-SHA256 em hexadecimal do corpo bruto da requisição
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventType, amount]
+              properties:
+                eventType:
+                  type: string
+                  enum: [PAYMENT_RECEIVED, REFUND_RECEIVED]
+                endToEndId:
+                  type: string
+                  maxLength: 100
+                refundId:
+                  type: string
+                  maxLength: 100
+                txid:
+                  type: string
+                  maxLength: 64
+                amount:
+                  type: number
+                occurredAt:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Evento recebido e persistido de forma durável
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+        '401':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /transfers:
+    post:
+      summary: Executa transferência idempotente entre contas de cliente
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fromAccountId, toAccountId, amount]
+              properties:
+                fromAccountId:
+                  type: string
+                  format: uuid
+                toAccountId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                  example: 40.50
+      responses:
+        '201':
+          description: Transferência executada (ou replay idempotente)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+        '409':
+          $ref: '#/components/responses/ProblemDetails'
+        '422':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /transfers/{id}:
+    get:
+      summary: Consulta transferência por ID
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: Transferência encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferResponse'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /transfers/{id}/reversal:
+    post:
+      summary: Estorna uma transferência (idempotente e único por transferência)
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Estorno executado (ou replay idempotente)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReversalResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+        '409':
+          $ref: '#/components/responses/ProblemDetails'
+        '422':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /reconciliations:
+    post:
+      summary: Importa extrato CSV do provedor e executa a conciliação no período
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Início do período em ISO-8601 com fuso horário
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          description: Fim do período em ISO-8601 com fuso horário
+          schema:
+            type: string
+            format: date-time
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Conciliação concluída
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+        '409':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /reconciliations/{id}:
+    get:
+      summary: Consulta resultado de uma conciliação
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: Conciliação encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationResponse'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /reconciliations/{id}/items/{itemId}/adjustment:
+    post:
+      summary: Cria lançamento ADJUSTMENT para divergência AMOUNT_MISMATCH
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [justification]
+              properties:
+                justification:
+                  type: string
+                  maxLength: 500
+      responses:
+        '201':
+          description: Ajuste aplicado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReconciliationItemResponse'
+        '400':
+          $ref: '#/components/responses/ProblemDetails'
+        '404':
+          $ref: '#/components/responses/ProblemDetails'
+        '409':
+          $ref: '#/components/responses/ProblemDetails'
+        '422':
+          $ref: '#/components/responses/ProblemDetails'
+
+  /actuator/health:
+    get:
+      summary: Verificação de saúde da aplicação
+      responses:
+        '200':
+          description: Aplicação saudável
+
+components:
+  parameters:
+    ResourceId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        maxLength: 100
+
+  responses:
+    ProblemDetails:
+      description: Erro no formato Problem Details (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              type:
+                type: string
+              title:
+                type: string
+              status:
+                type: integer
+              detail:
+                type: string
+              instance:
+                type: string
+
+  schemas:
+    AccountResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { type: string, enum: [CUSTOMER, SYSTEM] }
+        balance: { type: number }
+        createdAt: { type: string, format: date-time }
+
+    PagedEntriesResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              entryId: { type: integer, format: int64 }
+              transactionId: { type: string, format: uuid }
+              transactionType: { type: string, enum: [DEPOSIT, TRANSFER, REVERSAL, REFUND, ADJUSTMENT] }
+              amount: { type: number }
+              createdAt: { type: string, format: date-time }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+        totalPages: { type: integer }
+
+    ChargeResponse:
+      type: object
+      properties:
+        txid: { type: string }
+        accountId: { type: string, format: uuid }
+        amount: { type: number }
+        createdAt: { type: string, format: date-time }
+
+    TransferResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        fromAccountId: { type: string, format: uuid }
+        toAccountId: { type: string, format: uuid }
+        amount: { type: number }
+        createdAt: { type: string, format: date-time }
+
+    ReversalResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        reversesId: { type: string, format: uuid }
+        debitedAccountId: { type: string, format: uuid }
+        creditedAccountId: { type: string, format: uuid }
+        amount: { type: number }
+        createdAt: { type: string, format: date-time }
+
+    ReconciliationResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        fileHash: { type: string }
+        periodFrom: { type: string, format: date-time }
+        periodTo: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReconciliationItemResponse'
+
+    ReconciliationItemResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        externalId: { type: string, nullable: true }
+        endToEndId: { type: string, nullable: true }
+        txid: { type: string, nullable: true }
+        statementAmount: { type: number, nullable: true }
+        ledgerAmount: { type: number, nullable: true }
+        occurredAt: { type: string, format: date-time, nullable: true }
+        status:
+          type: string
+          enum: [MATCHED, MISSING_IN_LEDGER, MISSING_IN_STATEMENT, AMOUNT_MISMATCH, DUPLICATED]
+        resolutionStatus:
+          type: string
+          enum: [NONE, AUTO_RESOLVED, NEEDS_REVIEW, ADJUSTED, IGNORED]
+        resolvedTransactionId: { type: string, format: uuid, nullable: true }
+        justification: { type: string, nullable: true }

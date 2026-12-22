@@ -1,11 +1,15 @@
 package com.luisfelipe.ledger.infrastructure;
 
+import com.luisfelipe.ledger.application.AccountEntryView;
 import com.luisfelipe.ledger.application.ExternalLedgerEntry;
 import com.luisfelipe.ledger.application.LedgerTransactionRepository;
+import com.luisfelipe.ledger.application.PagedResult;
 import com.luisfelipe.ledger.domain.Account;
 import com.luisfelipe.ledger.domain.DuplicateExternalIdException;
 import com.luisfelipe.ledger.domain.Entry;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
+import com.luisfelipe.ledger.domain.TransactionType;
+import com.luisfelipe.ledger.domain.TransferAlreadyReversedException;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -37,8 +41,11 @@ public class JpaLedgerTransactionRepository implements LedgerTransactionReposito
         try {
             transactionRepository.saveAndFlush(TransactionJpaEntity.fromDomain(transaction));
         } catch (DataIntegrityViolationException ex) {
-            if (transaction.externalId() != null && isExternalIdUniqueViolation(ex)) {
+            if (transaction.externalId() != null && messageContains(ex, "external_id")) {
                 throw new DuplicateExternalIdException(transaction.externalId());
+            }
+            if (transaction.reversesId() != null && messageContains(ex, "one_reversal_per_transaction")) {
+                throw new TransferAlreadyReversedException(transaction.reversesId());
             }
             throw ex;
         }
@@ -131,11 +138,46 @@ public class JpaLedgerTransactionRepository implements LedgerTransactionReposito
         return sum != null ? sum : BigDecimal.ZERO;
     }
 
-    private boolean isExternalIdUniqueViolation(Throwable throwable) {
+    @Override
+    public boolean existsReversalFor(UUID originalTransactionId) {
+        Boolean exists = jdbcTemplate.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM transactions WHERE type = 'REVERSAL' AND reverses_id = ?)",
+                Boolean.class,
+                originalTransactionId);
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public PagedResult<AccountEntryView> findAccountEntries(UUID accountId, int page, int size) {
+        Long total =
+                jdbcTemplate.queryForObject("SELECT COUNT(*) FROM entries WHERE account_id = ?", Long.class, accountId);
+        long totalElements = total != null ? total : 0L;
+        int offset = page * size;
+        List<AccountEntryView> items = jdbcTemplate.query(
+                "SELECT e.id AS entry_id, t.id AS transaction_id, t.type AS transaction_type, "
+                        + "e.amount, t.created_at "
+                        + "FROM entries e "
+                        + "JOIN transactions t ON t.id = e.transaction_id "
+                        + "WHERE e.account_id = ? "
+                        + "ORDER BY e.id DESC "
+                        + "LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new AccountEntryView(
+                        rs.getLong("entry_id"),
+                        rs.getObject("transaction_id", UUID.class),
+                        TransactionType.valueOf(rs.getString("transaction_type")),
+                        rs.getBigDecimal("amount"),
+                        rs.getTimestamp("created_at").toInstant()),
+                accountId,
+                size,
+                offset);
+        return PagedResult.of(items, page, size, totalElements);
+    }
+
+    private boolean messageContains(Throwable throwable, String token) {
         Throwable current = throwable;
         while (current != null) {
             String message = current.getMessage();
-            if (message != null && message.contains("external_id")) {
+            if (message != null && message.contains(token)) {
                 return true;
             }
             current = current.getCause();

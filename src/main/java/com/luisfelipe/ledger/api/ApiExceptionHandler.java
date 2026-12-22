@@ -5,11 +5,13 @@ import com.luisfelipe.ledger.domain.DomainException;
 import com.luisfelipe.ledger.domain.DuplicateStatementImportException;
 import com.luisfelipe.ledger.domain.IdempotencyKeyConflictException;
 import com.luisfelipe.ledger.domain.InsufficientBalanceException;
+import com.luisfelipe.ledger.domain.InvalidReversalException;
 import com.luisfelipe.ledger.domain.InvalidWebhookSignatureException;
 import com.luisfelipe.ledger.domain.OperationInProgressException;
 import com.luisfelipe.ledger.domain.ReconciliationConflictException;
 import com.luisfelipe.ledger.domain.ReconciliationNotFoundException;
 import com.luisfelipe.ledger.domain.TransactionNotFoundException;
+import com.luisfelipe.ledger.domain.TransferAlreadyReversedException;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -53,7 +55,9 @@ public class ApiExceptionHandler {
     @ExceptionHandler({
         OperationInProgressException.class,
         DuplicateStatementImportException.class,
-        ReconciliationConflictException.class
+        ReconciliationConflictException.class,
+        TransferAlreadyReversedException.class,
+        InvalidReversalException.class
     })
     public ProblemDetail handleConflict(DomainException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());

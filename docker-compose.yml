@@ -17,5 +17,21 @@ services:
       timeout: 5s
       retries: 10
 
+  app:
+    build: .
+    container_name: ledger-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-ledger}
+      DB_USER: ${DB_USER:-ledger}
+      DB_PASSWORD: ${DB_PASSWORD:-ledger}
+      PIX_WEBHOOK_SECRET: ${PIX_WEBHOOK_SECRET:-dev-pix-webhook-secret}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      TZ: UTC
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
 volumes:
   postgres_data:

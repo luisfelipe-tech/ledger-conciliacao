@@ -72,4 +72,16 @@ public record LedgerTransaction(
                 Entry.debit(txId, customerAccountId, money), Entry.credit(txId, Account.SYSTEM_ACCOUNT_ID, money));
         return new LedgerTransaction(txId, TransactionType.REFUND, originalDepositTxId, refundId, now, entries);
     }
+
+    public static LedgerTransaction reversal(
+            UUID originalTransferId, UUID originalFromId, UUID originalToId, Money money, Instant now) {
+        Objects.requireNonNull(originalTransferId, "originalTransferId must not be null");
+        Objects.requireNonNull(originalFromId, "originalFromId must not be null");
+        Objects.requireNonNull(originalToId, "originalToId must not be null");
+        Objects.requireNonNull(money, "money must not be null");
+        UUID txId = UUID.randomUUID();
+        List<Entry> entries =
+                List.of(Entry.debit(txId, originalToId, money), Entry.credit(txId, originalFromId, money));
+        return new LedgerTransaction(txId, TransactionType.REVERSAL, originalTransferId, null, now, entries);
+    }
 }

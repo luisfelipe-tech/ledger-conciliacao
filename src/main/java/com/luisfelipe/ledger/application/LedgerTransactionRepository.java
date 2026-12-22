@@ -20,4 +20,8 @@ public interface LedgerTransactionRepository {
     Optional<ExternalLedgerEntry> findExternalTransactionByExternalId(String externalId);
 
     BigDecimal sumRefundedAmount(UUID originalTransactionId);
+
+    boolean existsReversalFor(UUID originalTransactionId);
+
+    PagedResult<AccountEntryView> findAccountEntries(UUID accountId, int page, int size);
 }
