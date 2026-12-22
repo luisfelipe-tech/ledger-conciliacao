@@ -40,6 +40,17 @@ public final class Account {
         this.balance = this.balance.add(money.amount());
     }
 
+    public void debit(Money money) {
+        Objects.requireNonNull(money, "money must not be null");
+        if (type != AccountType.CUSTOMER) {
+            throw new DomainException("System account balance must not be updated");
+        }
+        if (this.balance.compareTo(money.amount()) < 0) {
+            throw new InsufficientBalanceException(id, this.balance, money.amount());
+        }
+        this.balance = this.balance.subtract(money.amount());
+    }
+
     public boolean isCustomer() {
         return type == AccountType.CUSTOMER;
     }

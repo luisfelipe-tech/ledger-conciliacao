@@ -30,4 +30,15 @@ public record LedgerTransaction(
                 Entry.debit(txId, Account.SYSTEM_ACCOUNT_ID, money), Entry.credit(txId, customerAccountId, money));
         return new LedgerTransaction(txId, TransactionType.DEPOSIT, null, externalId, now, entries);
     }
+
+    public static LedgerTransaction transfer(UUID fromAccountId, UUID toAccountId, Money money, Instant now) {
+        Objects.requireNonNull(fromAccountId, "fromAccountId must not be null");
+        Objects.requireNonNull(toAccountId, "toAccountId must not be null");
+        if (fromAccountId.equals(toAccountId)) {
+            throw new DomainException("Source and destination accounts must be different");
+        }
+        UUID txId = UUID.randomUUID();
+        List<Entry> entries = List.of(Entry.debit(txId, fromAccountId, money), Entry.credit(txId, toAccountId, money));
+        return new LedgerTransaction(txId, TransactionType.TRANSFER, null, null, now, entries);
+    }
 }

@@ -6,6 +6,7 @@ import com.luisfelipe.ledger.domain.DomainException;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
 import com.luisfelipe.ledger.domain.Money;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,8 @@ public class DepositService {
             throw new DomainException("Deposits are only allowed for customer accounts");
         }
 
-        LedgerTransaction transaction = LedgerTransaction.deposit(account.id(), amount, externalId, Instant.now());
+        LedgerTransaction transaction = LedgerTransaction.deposit(
+                account.id(), amount, externalId, Instant.now().truncatedTo(ChronoUnit.MICROS));
         LedgerTransaction saved = transactionRepository.save(transaction);
 
         account.credit(amount);

@@ -5,6 +5,8 @@ import com.luisfelipe.ledger.domain.DuplicateExternalIdException;
 import com.luisfelipe.ledger.domain.Entry;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 
@@ -44,6 +46,16 @@ public class JpaLedgerTransactionRepository implements LedgerTransactionReposito
                 transaction.externalId(),
                 transaction.createdAt(),
                 savedEntries);
+    }
+
+    @Override
+    public Optional<LedgerTransaction> findById(UUID id) {
+        return transactionRepository.findById(id).map(txEntity -> {
+            List<Entry> entries = entryRepository.findByTransactionIdOrderByIdAsc(id).stream()
+                    .map(EntryJpaEntity::toDomain)
+                    .toList();
+            return txEntity.toDomain(entries);
+        });
     }
 
     @Override

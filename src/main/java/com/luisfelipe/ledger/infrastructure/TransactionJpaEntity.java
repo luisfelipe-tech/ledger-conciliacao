@@ -52,6 +52,10 @@ public class TransactionJpaEntity implements Persistable<UUID> {
                 transaction.createdAt());
     }
 
+    public LedgerTransaction toDomain(java.util.List<com.luisfelipe.ledger.domain.Entry> entries) {
+        return new LedgerTransaction(id, type, reversesId, externalId, createdAt, entries);
+    }
+
     @Override
     public UUID getId() {
         return id;

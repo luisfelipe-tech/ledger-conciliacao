@@ -3,6 +3,7 @@ package com.luisfelipe.ledger.application;
 import com.luisfelipe.ledger.domain.Account;
 import com.luisfelipe.ledger.domain.AccountNotFoundException;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +19,7 @@ public class AccountService {
 
     @Transactional
     public Account create(String name) {
-        Account account = Account.createCustomer(name, Instant.now());
+        Account account = Account.createCustomer(name, Instant.now().truncatedTo(ChronoUnit.MICROS));
         return accountRepository.save(account);
     }
 
