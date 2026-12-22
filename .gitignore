@@ -36,3 +36,4 @@ build/
 .env
 *.log
 AGENTS.md
+docs/plano.md
