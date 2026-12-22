@@ -1,13 +1,18 @@
 package com.luisfelipe.ledger.infrastructure;
 
+import com.luisfelipe.ledger.application.ExternalLedgerEntry;
 import com.luisfelipe.ledger.application.LedgerTransactionRepository;
+import com.luisfelipe.ledger.domain.Account;
 import com.luisfelipe.ledger.domain.DuplicateExternalIdException;
 import com.luisfelipe.ledger.domain.Entry;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -15,11 +20,15 @@ public class JpaLedgerTransactionRepository implements LedgerTransactionReposito
 
     private final SpringDataTransactionRepository transactionRepository;
     private final SpringDataEntryRepository entryRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     public JpaLedgerTransactionRepository(
-            SpringDataTransactionRepository transactionRepository, SpringDataEntryRepository entryRepository) {
+            SpringDataTransactionRepository transactionRepository,
+            SpringDataEntryRepository entryRepository,
+            JdbcTemplate jdbcTemplate) {
         this.transactionRepository = transactionRepository;
         this.entryRepository = entryRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @Override
@@ -61,6 +70,49 @@ public class JpaLedgerTransactionRepository implements LedgerTransactionReposito
     @Override
     public boolean existsByExternalId(String externalId) {
         return transactionRepository.existsByExternalId(externalId);
+    }
+
+    @Override
+    public List<ExternalLedgerEntry> findExternalTransactionsBetween(Instant from, Instant to) {
+        return jdbcTemplate.query(
+                "SELECT t.id AS transaction_id, t.external_id, e.account_id AS customer_account_id, "
+                        + "e.amount AS signed_customer_amount, t.created_at "
+                        + "FROM transactions t "
+                        + "JOIN entries e ON e.transaction_id = t.id "
+                        + "WHERE t.type IN ('DEPOSIT', 'REFUND') "
+                        + "AND t.external_id IS NOT NULL "
+                        + "AND e.account_id <> ? "
+                        + "AND t.created_at >= ? AND t.created_at <= ?",
+                (rs, rowNum) -> new ExternalLedgerEntry(
+                        rs.getObject("transaction_id", UUID.class),
+                        rs.getString("external_id"),
+                        rs.getObject("customer_account_id", UUID.class),
+                        rs.getBigDecimal("signed_customer_amount"),
+                        rs.getTimestamp("created_at").toInstant()),
+                Account.SYSTEM_ACCOUNT_ID,
+                Timestamp.from(from),
+                Timestamp.from(to));
+    }
+
+    @Override
+    public Optional<ExternalLedgerEntry> findExternalTransactionByExternalId(String externalId) {
+        List<ExternalLedgerEntry> rows = jdbcTemplate.query(
+                "SELECT t.id AS transaction_id, t.external_id, e.account_id AS customer_account_id, "
+                        + "e.amount AS signed_customer_amount, t.created_at "
+                        + "FROM transactions t "
+                        + "JOIN entries e ON e.transaction_id = t.id "
+                        + "WHERE t.type IN ('DEPOSIT', 'REFUND') "
+                        + "AND t.external_id = ? "
+                        + "AND e.account_id <> ?",
+                (rs, rowNum) -> new ExternalLedgerEntry(
+                        rs.getObject("transaction_id", UUID.class),
+                        rs.getString("external_id"),
+                        rs.getObject("customer_account_id", UUID.class),
+                        rs.getBigDecimal("signed_customer_amount"),
+                        rs.getTimestamp("created_at").toInstant()),
+                externalId,
+                Account.SYSTEM_ACCOUNT_ID);
+        return rows.stream().findFirst();
     }
 
     private boolean isExternalIdUniqueViolation(Throwable throwable) {

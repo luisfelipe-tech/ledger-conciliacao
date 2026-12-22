@@ -41,4 +41,21 @@ public record LedgerTransaction(
         List<Entry> entries = List.of(Entry.debit(txId, fromAccountId, money), Entry.credit(txId, toAccountId, money));
         return new LedgerTransaction(txId, TransactionType.TRANSFER, null, null, now, entries);
     }
+
+    public static LedgerTransaction adjustment(UUID customerAccountId, BigDecimal signedAmount, Instant now) {
+        Objects.requireNonNull(customerAccountId, "customerAccountId must not be null");
+        Objects.requireNonNull(signedAmount, "signedAmount must not be null");
+        if (signedAmount.scale() > 2) {
+            throw new InvalidAmountException("Adjustment amount must have at most 2 decimal places");
+        }
+        if (signedAmount.compareTo(BigDecimal.ZERO) == 0) {
+            throw new InvalidAmountException("Adjustment amount must not be zero");
+        }
+        BigDecimal normalized = signedAmount.setScale(2);
+        UUID txId = UUID.randomUUID();
+        List<Entry> entries = List.of(
+                new Entry(null, txId, Account.SYSTEM_ACCOUNT_ID, normalized.negate()),
+                new Entry(null, txId, customerAccountId, normalized));
+        return new LedgerTransaction(txId, TransactionType.ADJUSTMENT, null, null, now, entries);
+    }
 }

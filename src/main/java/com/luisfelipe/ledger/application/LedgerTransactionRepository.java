@@ -1,6 +1,8 @@
 package com.luisfelipe.ledger.application;
 
 import com.luisfelipe.ledger.domain.LedgerTransaction;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -11,4 +13,8 @@ public interface LedgerTransactionRepository {
     Optional<LedgerTransaction> findById(UUID id);
 
     boolean existsByExternalId(String externalId);
+
+    List<ExternalLedgerEntry> findExternalTransactionsBetween(Instant from, Instant to);
+
+    Optional<ExternalLedgerEntry> findExternalTransactionByExternalId(String externalId);
 }
