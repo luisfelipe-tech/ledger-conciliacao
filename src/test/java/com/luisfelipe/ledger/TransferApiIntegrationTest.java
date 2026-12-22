@@ -52,6 +52,7 @@ class TransferApiIntegrationTest {
         ResponseEntity<TransferResponse> created = restClient
                 .post()
                 .uri("/transfers")
+                .header("Idempotency-Key", "transfer-" + UUID.randomUUID())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(new CreateTransferRequest(alice.id(), bob.id(), new BigDecimal("40.50")))
                 .retrieve()
@@ -131,6 +132,7 @@ class TransferApiIntegrationTest {
         return restClient
                 .post()
                 .uri("/transfers")
+                .header("Idempotency-Key", "transfer-" + UUID.randomUUID())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(request)
                 .exchange(

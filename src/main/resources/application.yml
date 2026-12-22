@@ -22,3 +22,6 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+
+ledger:
+  lock-timeout: 2s

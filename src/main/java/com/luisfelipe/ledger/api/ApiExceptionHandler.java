@@ -2,7 +2,9 @@ package com.luisfelipe.ledger.api;
 
 import com.luisfelipe.ledger.domain.AccountNotFoundException;
 import com.luisfelipe.ledger.domain.DomainException;
+import com.luisfelipe.ledger.domain.IdempotencyKeyConflictException;
 import com.luisfelipe.ledger.domain.InsufficientBalanceException;
+import com.luisfelipe.ledger.domain.OperationInProgressException;
 import com.luisfelipe.ledger.domain.TransactionNotFoundException;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
@@ -10,6 +12,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -24,10 +27,25 @@ public class ApiExceptionHandler {
         return problem;
     }
 
-    @ExceptionHandler(InsufficientBalanceException.class)
-    public ProblemDetail handleUnprocessable(InsufficientBalanceException ex) {
+    @ExceptionHandler({InsufficientBalanceException.class, IdempotencyKeyConflictException.class})
+    public ProblemDetail handleUnprocessable(DomainException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(422), ex.getMessage());
         problem.setTitle("Unprocessable Content");
+        return problem;
+    }
+
+    @ExceptionHandler(OperationInProgressException.class)
+    public ProblemDetail handleConflict(OperationInProgressException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Conflict");
+        return problem;
+    }
+
+    @ExceptionHandler(MissingRequestHeaderException.class)
+    public ProblemDetail handleMissingHeader(MissingRequestHeaderException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Missing required header: " + ex.getHeaderName());
+        problem.setTitle("Invalid Request");
         return problem;
     }
 

@@ -1,5 +1,7 @@
 package com.luisfelipe.ledger.api;
 
+import com.luisfelipe.ledger.application.IdempotencyResult;
+import com.luisfelipe.ledger.application.IdempotencyService;
 import com.luisfelipe.ledger.application.TransferService;
 import com.luisfelipe.ledger.domain.LedgerTransaction;
 import com.luisfelipe.ledger.domain.Money;
@@ -11,25 +13,50 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 @RequestMapping("/transfers")
 public class TransferController {
 
-    private final TransferService transferService;
+    private static final String CREATE_ENDPOINT = "POST /transfers";
 
-    public TransferController(TransferService transferService) {
+    private final TransferService transferService;
+    private final IdempotencyService idempotencyService;
+    private final ObjectMapper objectMapper;
+
+    public TransferController(
+            TransferService transferService, IdempotencyService idempotencyService, ObjectMapper objectMapper) {
         this.transferService = transferService;
+        this.idempotencyService = idempotencyService;
+        this.objectMapper = objectMapper;
     }
 
     @PostMapping
-    public ResponseEntity<TransferResponse> create(@Valid @RequestBody CreateTransferRequest request) {
-        LedgerTransaction transaction =
-                transferService.transfer(request.fromAccountId(), request.toAccountId(), Money.of(request.amount()));
-        return ResponseEntity.created(URI.create("/transfers/" + transaction.id()))
-                .body(TransferResponse.from(transaction));
+    public ResponseEntity<TransferResponse> create(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody CreateTransferRequest request) {
+        Money amount = Money.of(request.amount());
+        String canonicalBody = request.fromAccountId()
+                + "|"
+                + request.toAccountId()
+                + "|"
+                + amount.amount().toPlainString();
+
+        IdempotencyResult result = idempotencyService.execute(idempotencyKey, CREATE_ENDPOINT, canonicalBody, () -> {
+            LedgerTransaction transaction =
+                    transferService.transfer(request.fromAccountId(), request.toAccountId(), amount);
+            TransferResponse response = TransferResponse.from(transaction);
+            return IdempotencyResult.created(objectMapper.writeValueAsString(response));
+        });
+
+        TransferResponse response = objectMapper.readValue(result.body(), TransferResponse.class);
+        return ResponseEntity.status(result.status())
+                .location(URI.create("/transfers/" + response.id()))
+                .body(response);
     }
 
     @GetMapping("/{id}")
